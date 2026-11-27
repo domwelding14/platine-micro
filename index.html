@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Platine Micro</title>
+<style>
+/* VOICE: a vocal booth at night — one big live readout, calm controls.
+   IDEA: the tuner of a vocal processor rack: the note you sing, the needle, the corrected trace.
+   PICTURE: live note + cents needle + scrolling pitch trace.
+   COLOUR and TYPE: Platine Studio night palette; lilac for the corrected voice, coral for the needle. System fonts (works offline).
+   LAYOUT: start button and live readout first, settings below, recording last. */
+:root{color-scheme:dark;--bg:#121016;--panel:#1c1922;--panel2:#25212d;--line:#36303f;--ink:#f2ede6;--mute:#a59fae;--a:#ff6b4a;--b:#3fc1b0;--c:#b9a3ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px max(3vw,12px) 60px}
+h1{font-size:clamp(28px,4vw,40px);margin:0 0 4px;line-height:1.05}h2{font-size:18px;margin:0 0 10px}
+.lead{color:var(--mute);margin:0 0 18px;max-width:70ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+button{font:600 15px system-ui,sans-serif;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 16px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--c);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+#go{background:var(--c);border-color:var(--c);color:#16121c;font-size:17px;min-height:52px;padding:0 24px}
+#go.on{background:var(--a);border-color:var(--a)}
+.live{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:16px;align-items:stretch}
+.note{background:#0c0a0f;border-radius:14px;padding:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.note b{font-size:clamp(44px,8vw,72px);line-height:1;font-weight:800}.note small{color:var(--mute);font-size:14px}
+.needle{width:100%;height:14px;background:linear-gradient(90deg,#3a3442,#2a2531 45%,#2a2531 55%,#3a3442);border-radius:7px;position:relative}
+.needle::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;background:var(--mute)}
+.needle i{position:absolute;top:-4px;width:6px;height:22px;margin-left:-3px;border-radius:3px;background:var(--a);left:50%;transition:left .05s}
+.fig{position:relative;height:240px;background:#0c0a0f;border-radius:14px}.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 18px}
+label{display:block;font-size:13px;color:var(--mute)}label output{float:right;color:var(--ink)}
+select{display:block;width:100%;font:500 16px system-ui,sans-serif;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;height:44px;padding:0 10px;margin-top:4px}
+input[type=range]{width:100%;height:32px;accent-color:var(--c)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pick{position:relative;overflow:hidden;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;border:1px dashed var(--b);color:var(--b);font-weight:600}
+.pick input{position:absolute;inset:0;opacity:0;font-size:100px;cursor:pointer}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+.warn{border-color:color-mix(in srgb,var(--a) 50%,var(--line));background:color-mix(in srgb,var(--a) 8%,var(--panel))}
+#rec.on{background:var(--a);border-color:var(--a);color:#120f15}
+.takes{display:flex;flex-direction:column;gap:8px;margin-top:10px}.takes a{color:var(--c);font-weight:600}
+.lvl{height:8px;border-radius:4px;background:#0c0a0f;overflow:hidden;flex:1 1 120px}.lvl div{height:100%;width:0;background:linear-gradient(90deg,#7fd67a,#e8d36a 75%,var(--a))}
+@media(max-width:640px){.live{grid-template-columns:minmax(0,1fr)}.fig{height:180px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Platine Micro</h1>
+  <p class="lead">Auto-Tune en direct sur ton micro, avec un instru en fond et l'enregistrement de tes prises. Mets un casque : sans casque, le haut-parleur repart dans le micro et ça siffle.</p>
+
+  <div class="card">
+    <div class="row" style="margin-bottom:14px"><button id="go">Activer le micro</button><span class="lvl" title="Niveau du micro"><div id="lvl"></div></span><span id="st" class="hint" style="margin:0">Micro coupé</span></div>
+    <div class="live">
+      <div class="note"><small>Note chantée</small><b id="nn">—</b><small id="nc">&nbsp;</small><div class="needle"><i id="nd"></i></div><small id="nt">&nbsp;</small></div>
+      <div class="fig"><canvas id="cv" aria-label="Justesse en direct : voix chantée en gris, voix corrigée en violet"></canvas></div>
+    </div>
+    <p class="hint">Gris : ce que tu chantes. Violet : ce qui sort après l'Auto-Tune. Lignes : notes de la gamme.</p>
+  </div>
+
+  <div class="card">
+    <h2>Réglages de l'Auto-Tune</h2>
+    <div class="grid">
+      <label>Tonalité<select id="root"></select></label>
+      <label>Gamme<select id="mode"><option value="mineur">Mineure</option><option value="majeur">Majeure</option><option value="chromatique">Chromatique (toutes les notes)</option></select></label>
+      <label>Vitesse de correction <output id="spo"></output><input type="range" id="sp" min="0" max="100" value="5"></label>
+      <label>Intensité <output id="amo">100 %</output><input type="range" id="am" min="0" max="100" value="100"></label>
+      <label>Réverbe <output id="rvo">20 %</output><input type="range" id="rv" min="0" max="100" value="20"></label>
+      <label>Volume de la voix <output id="vvo">100 %</output><input type="range" id="vv" min="0" max="150" value="100"></label>
+    </div>
+    <div class="row" style="margin-top:12px"><button id="byp" aria-pressed="false">Auto-Tune : activé</button><button id="mon" aria-pressed="true">M'entendre au casque : oui</button></div>
+    <p class="hint">Vitesse 0 : effet robot (façon T-Pain). Vers 30 : correction discrète. Vers 100 : très naturel.</p>
+  </div>
+
+  <div class="card">
+    <h2>Instru en fond</h2>
+    <div class="row"><span class="pick">Choisir un instru<input type="file" id="bt" accept="audio/*,.mp3,.wav,.m4a,.aac,.flac,.ogg"></span><button id="btp" disabled>Lecture</button><span id="btn" class="hint" style="margin:0">Aucun instru</span></div>
+    <label style="margin-top:12px;max-width:320px">Volume de l'instru <output id="bvo">70 %</output><input type="range" id="bv" min="0" max="100" value="70"></label>
+    <p class="hint">Astuce : dans Platine Studio, sépare un morceau par IA et télécharge ses pistes en WAV, ou télécharge un beat du Studio, puis choisis-le ici.</p>
+  </div>
+
+  <div class="card">
+    <h2>Enregistrer</h2>
+    <div class="row"><button id="rec" disabled>Enregistrer une prise</button><span id="rt" class="hint" style="margin:0"></span></div>
+    <div class="takes" id="takes"></div>
+    <p class="hint">Chaque prise donne deux fichiers WAV : la voix corrigée seule (à importer dans Platine Studio) et le mix voix + instru.</p>
+  </div>
+
+  <div class="card warn" id="nomic" hidden><h2>Le micro n'est pas accessible</h2><p class="hint" id="nomict" style="margin:0"></p></div>
+</main>
+
+<script type="text/plain" id="wk">
+// Processeur Auto-Tune temps réel : détection YIN (signal réduit à ~12 kHz) + décaleur de hauteur à deux têtes de lecture.
+const SC={majeur:[0,2,4,5,7,9,11],mineur:[0,2,3,5,7,8,10],chromatique:[0,1,2,3,4,5,6,7,8,9,10,11]};
+class AutoTune extends AudioWorkletProcessor{
+  constructor(){super();
+    this.D=Math.max(1,Math.round(sampleRate/12000));this.dsr=sampleRate/this.D;this.W=512;
+    this.tmin=Math.floor(this.dsr/1000);this.tmax=Math.ceil(this.dsr/75);
+    this.dbuf=new Float32Array(2048);this.dw=0;this.acc=0;this.ac=0;this.dif=new Float32Array(this.tmax+2);
+    this.N=1<<15;this.dl=new Float32Array(this.N);this.w=0;this.ph=0;this.win=1024;
+    this.f0=0;this.hist=[0,0,0];this.cur=null;this.corr=0;this.ratio=1;this.blk=0;
+    this.root=9;this.mode='mineur';this.speed=5;this.amount=1;this.on=true;this.mx=1;this.rms=0;
+    this.port.onmessage=e=>{const m=e.data;if(m.root!=null)this.root=m.root;if(m.mode)this.mode=m.mode;if(m.speed!=null)this.speed=m.speed;if(m.amount!=null)this.amount=m.amount;if(m.on!=null)this.on=m.on;};}
+  yin(){const W=this.W,b=this.dbuf,L=b.length,o=(this.dw-W-this.tmax+L*4)%L,d=this.dif;let e=0;
+    for(let j=0;j<W;j++){const v=b[(o+j)%L];e+=v*v;}if(e/W<2e-6)return 0;
+    for(let t=1;t<=this.tmax;t++){let s=0;for(let j=0;j<W;j++){const v=b[(o+j)%L]-b[(o+j+t)%L];s+=v*v;}d[t]=s;}
+    let run=0;for(let t=1;t<=this.tmax;t++){run+=d[t];d[t]=run>0?d[t]*t/run:1;}
+    for(let t=this.tmin;t<this.tmax;t++){if(d[t]<.15){while(t+1<this.tmax&&d[t+1]<d[t])t++;const a=d[t-1],c=d[t+1],den=a-2*d[t]+c;return this.dsr/(t+(den?(a-c)/(2*den):0));}}
+    return 0;}
+  update(dt){let f=this.yin();this.hist.shift();this.hist.push(f);const h=this.hist.filter(v=>v>0).sort((p,q)=>p-q);f=h.length>=2?h[h.length>>1]:0;this.f0=f;
+    if(!f||!this.on){this.cur=null;this.corr+=(0-this.corr)*.3;}
+    else{const mid=69+12*Math.log2(f/440),sc=SC[this.mode]||SC.mineur;let near=null;
+      for(let m=Math.floor(mid)-2;m<=Math.ceil(mid)+2;m++)if(sc.includes(((m-this.root)%12+12)%12)&&(near===null||Math.abs(m-mid)<Math.abs(near-mid)))near=m;
+      if(this.cur===null||Math.abs(mid-this.cur)>Math.abs(mid-near)+.25)this.cur=near;
+      const want=(this.cur-mid)*this.amount,tau=.001+Math.pow(this.speed/100,2)*.25,a=1-Math.exp(-dt/tau);this.corr+=a*(want-this.corr);}
+    this.ratio=Math.pow(2,this.corr/12);
+    if(++this.blk%12===0)this.port.postMessage({f0:this.f0,target:this.cur,corr:this.corr,rms:Math.sqrt(this.rms)});}
+  process(inputs,outputs){const inp=inputs[0],out=outputs[0];if(!out||!out[0])return true;const n=out[0].length,x=inp&&inp[0]?inp[0]:null,N=this.N,M=N-1;
+    let ss=0;
+    for(let i=0;i<n;i++){const v=x?x[i]:0;ss+=v*v;this.dl[this.w]=v;this.acc+=v;if(++this.ac===this.D){this.dbuf[this.dw%this.dbuf.length]=this.acc/this.D;this.dw++;this.acc=0;this.ac=0;}
+      // décaleur : deux têtes séparées d'une demi-fenêtre, fondu sinus² (somme constante)
+      const win=this.win,p1=this.ph,p2=(this.ph+.5)%1,g1=Math.sin(Math.PI*p1)**2,g2=Math.sin(Math.PI*p2)**2;
+      const r=(d)=>{const pos=this.w-d-64,ip=Math.floor(pos),fr=pos-ip,a=this.dl[(ip+N*4)&M],b=this.dl[(ip+1+N*4)&M];return a+(b-a)*fr;};
+      const y=g1*r(p1*win)+g2*r(p2*win);
+      this.ph+=(1-this.ratio)/win;if(this.ph>=1||this.ph<0){this.ph=(this.ph%1+1)%1;const P=this.f0>0?sampleRate/this.f0:0;this.win=P?Math.min(2400,Math.max(480,Math.round(P*2*Math.max(1,Math.round(480/P))))):960;}
+      this.w=(this.w+1)&M;
+      this.mx+=((this.on?1:0)-this.mx)*.0005;const dry=this.dl[(this.w-1-64+N)&M],o=this.mx*y+(1-this.mx)*dry;
+      for(let c=0;c<out.length;c++)out[c][i]=o;}
+    this.rms=ss/n;this.update(n/sampleRate);return true;}}
+registerProcessor('autotune',AutoTune);
+// enregistreur : renvoie les échantillons stéréo au fil de l'eau
+class Rec extends AudioWorkletProcessor{constructor(){super();this.on=false;this.port.onmessage=e=>{this.on=e.data.on;};}
+  process(inputs){const i=inputs[0];if(this.on&&i&&i[0]){const L=i[0].slice(),R=(i[1]||i[0]).slice();this.port.postMessage([L,R],[L.buffer,R.buffer]);}return true;}}
+registerProcessor('rec',Rec);
+</script>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const PC=['Do','Do#','Ré','Mib','Mi','Fa','Fa#','Sol','Lab','La','Sib','Si'],SC={majeur:[0,2,4,5,7,9,11],mineur:[0,2,3,5,7,8,10],chromatique:[0,1,2,3,4,5,6,7,8,9,10,11]};
+$('#root').innerHTML=PC.map((n,i)=>`<option value="${i}"${i===9?' selected':''}>${n}</option>`).join('');
+let ctx=null,node=null,stream=null,mic=null,voice,monitor,master,rvSend,rvWet,recV,recM,bt=null,btSrc=null,btGain,live=false;
+const hist=[];let last={f0:0,target:null,corr:0};
+const set=(id,v)=>{$(id).textContent=v;};
+function opts(){return {root:+$('#root').value,mode:$('#mode').value,speed:+$('#sp').value,amount:+$('#am').value/100,on:$('#byp').getAttribute('aria-pressed')!=='true'};}
+function send(){if(node)node.port.postMessage(opts());}
+function spLabel(){const v=+$('#sp').value;set('#spo',v+(v<8?' · robot':v<45?' · rapide':' · naturel'));}
+spLabel();
+$('#sp').oninput=()=>{spLabel();send();};$('#am').oninput=e=>{set('#amo',e.target.value+' %');send();};$('#root').onchange=send;$('#mode').onchange=send;
+$('#rv').oninput=e=>{set('#rvo',e.target.value+' %');if(rvWet)rvWet.gain.value=e.target.value/100*.8;};
+$('#vv').oninput=e=>{set('#vvo',e.target.value+' %');if(voice)voice.gain.value=e.target.value/100;};
+$('#bv').oninput=e=>{set('#bvo',e.target.value+' %');if(btGain)btGain.gain.value=e.target.value/100;};
+$('#byp').onclick=()=>{const off=$('#byp').getAttribute('aria-pressed')!=='true';$('#byp').setAttribute('aria-pressed',off);$('#byp').textContent='Auto-Tune : '+(off?'coupé':'activé');send();};
+$('#mon').onclick=()=>{const on=$('#mon').getAttribute('aria-pressed')!=='true';$('#mon').setAttribute('aria-pressed',on);$('#mon').textContent='M\'entendre au casque : '+(on?'oui':'non');if(monitor)monitor.gain.value=on?1:0;};
+
+function impulse(c,sec){const n=Math.floor(c.sampleRate*sec),b=c.createBuffer(2,n,c.sampleRate);for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);}return b;}
+async function setup(){
+  ctx=new AudioContext({latencyHint:'interactive'});
+  // data: d'abord (marche aussi quand le fichier est ouvert en local), blob: en secours
+  const code=$('#wk').textContent;try{await ctx.audioWorklet.addModule('data:application/javascript;base64,'+btoa(unescape(encodeURIComponent(code))));}
+  catch(e){await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code],{type:'application/javascript'})));}
+  node=new AudioWorkletNode(ctx,'autotune',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]});
+  voice=ctx.createGain();voice.gain.value=+$('#vv').value/100;master=ctx.createGain();monitor=ctx.createGain();monitor.gain.value=$('#mon').getAttribute('aria-pressed')==='true'?1:0;
+  rvSend=ctx.createConvolver();rvSend.buffer=impulse(ctx,2.2);rvWet=ctx.createGain();rvWet.gain.value=+$('#rv').value/100*.8;
+  btGain=ctx.createGain();btGain.gain.value=+$('#bv').value/100;
+  node.connect(voice);voice.connect(master);voice.connect(rvSend);rvSend.connect(rvWet);rvWet.connect(master);btGain.connect(master);master.connect(monitor);monitor.connect(ctx.destination);
+  recV=new AudioWorkletNode(ctx,'rec',{numberOfInputs:1,numberOfOutputs:0});recM=new AudioWorkletNode(ctx,'rec',{numberOfInputs:1,numberOfOutputs:0});
+  voice.connect(recV);master.connect(recM);
+  node.port.onmessage=e=>{last=e.data;};send();
+}
+$('#go').onclick=async()=>{
+  if(live){stream.getTracks().forEach(t=>t.stop());mic.disconnect();live=false;$('#go').textContent='Activer le micro';$('#go').classList.remove('on');set('#st','Micro coupé');$('#rec').disabled=true;return;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){return noMic('Ce navigateur ne donne pas accès au micro ici. Ouvre ce fichier dans Chrome ou Edge sur ordinateur, ou depuis une adresse en https.');}
+  try{if(!ctx)await setup();await ctx.resume();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+    mic=ctx.createMediaStreamSource(stream);mic.connect(node);live=true;$('#nomic').hidden=true;
+    $('#go').textContent='Couper le micro';$('#go').classList.add('on');set('#st','Micro actif · latence ≈ '+Math.round(((ctx.baseLatency||0)+(ctx.outputLatency||0))*1000+45)+' ms');$('#rec').disabled=false;
+  }catch(err){noMic(err&&err.name==='NotAllowedError'?'L\'accès au micro a été refusé. Autorise-le dans la barre d\'adresse du navigateur (icône du cadenas ou du micro), puis réessaie.':err&&err.name==='NotFoundError'?'Aucun micro trouvé sur cet appareil.':'Impossible d\'ouvrir le micro : '+(err&&err.message||err));}
+};
+function noMic(t){$('#nomic').hidden=false;$('#nomict').textContent=t;}
+
+// instru
+$('#bt').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!ctx)await setup();
+  try{bt=await ctx.decodeAudioData(await f.arrayBuffer());set('#btn',f.name);$('#btp').disabled=false;}catch(err){set('#btn','Fichier illisible');}};
+function btStop(){if(btSrc){btSrc.onended=null;try{btSrc.stop()}catch(e){}btSrc=null;}$('#btp').textContent='Lecture';}
+function btPlay(){btStop();ctx.resume();btSrc=ctx.createBufferSource();btSrc.buffer=bt;btSrc.connect(btGain);btSrc.start();btSrc.onended=()=>{btSrc=null;$('#btp').textContent='Lecture';};$('#btp').textContent='Stop';}
+$('#btp').onclick=()=>{if(!bt)return;btSrc?btStop():btPlay();};
+
+// enregistrement
+let rec=null;
+function wav(chs,sr){const L=chs[0],R=chs[1],n=L.length,b=new ArrayBuffer(44+n*4),v=new DataView(b),w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};
+  w(0,'RIFF');v.setUint32(4,36+n*4,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*4,true);
+  const o=new Int16Array(b,44),q=x=>Math.max(-32768,Math.min(32767,Math.round(x*32767)));for(let i=0;i<n;i++){o[2*i]=q(L[i]);o[2*i+1]=q(R[i]);}return new Blob([b],{type:'audio/wav'});}
+function join(parts){const n=parts.reduce((s,p)=>s+p[0].length,0),L=new Float32Array(n),R=new Float32Array(n);let o=0;for(const [l,r] of parts){L.set(l,o);R.set(r,o);o+=l.length;}return [L,R];}
+let takeN=0;
+$('#rec').onclick=()=>{
+  if(rec){recV.port.postMessage({on:false});recM.port.postMessage({on:false});const r=rec;rec=null;clearInterval(r.t);$('#rec').classList.remove('on');$('#rec').textContent='Enregistrer une prise';set('#rt','');
+    setTimeout(()=>{const n=++takeN,div=document.createElement('div'),sr=ctx.sampleRate,dur=r.v.reduce((s,p)=>s+p[0].length,0)/sr;div.className='row';
+      const mk=(parts,label,file)=>{const a=document.createElement('a');a.href=URL.createObjectURL(wav(join(parts),sr));a.download=file;a.textContent=label;return a;};
+      const s=document.createElement('span');s.textContent=`Prise ${n} (${Math.floor(dur/60)}:${String(Math.floor(dur%60)).padStart(2,'0')}) :`;
+      div.append(s,mk(r.v,'Voix corrigée (WAV)',`prise-${n}-voix.wav`),mk(r.m,'Mix voix + instru (WAV)',`prise-${n}-mix.wav`));$('#takes').prepend(div);},150);
+    return;}
+  rec={v:[],m:[],t0:performance.now()};recV.port.onmessage=e=>{if(rec)rec.v.push(e.data);};recM.port.onmessage=e=>{if(rec)rec.m.push(e.data);};
+  recV.port.postMessage({on:true});recM.port.postMessage({on:true});if(bt&&!btSrc)btPlay();
+  rec.t=setInterval(()=>{const s=(performance.now()-rec.t0)/1000;set('#rt','● '+Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'));},250);
+  $('#rec').classList.add('on');$('#rec').textContent='Arrêter la prise';};
+
+// affichage en direct
+const cv=$('#cv');
+(function frame(){
+  const f=last.f0,o=opts();
+  if(f>0){const mid=69+12*Math.log2(f/440),n=Math.round(mid),c=Math.round((mid-n)*100);set('#nn',PC[(n%12+12)%12]+(Math.floor(n/12)-1));set('#nc',(c>0?'+':'')+c+' cents');$('#nd').style.left=(50+Math.max(-50,Math.min(50,c)))+'%';
+    set('#nt',last.target!=null&&o.on?'corrigé vers '+PC[(last.target%12+12)%12]+(Math.floor(last.target/12)-1):'');}
+  else{set('#nn','—');set('#nc',' ');set('#nt',' ');}
+  $('#lvl').style.width=Math.min(100,(last.rms||0)*400)+'%';
+  if(live){hist.push(f>0?[69+12*Math.log2(f/440),69+12*Math.log2(f/440)+last.corr]:null);if(hist.length>400)hist.shift();}
+  const dpr=devicePixelRatio||1,W=Math.round(cv.clientWidth*dpr),H=Math.round(cv.clientHeight*dpr);
+  if(W&&H){if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}const g=cv.getContext('2d');g.clearRect(0,0,W,H);
+    const v=hist.filter(Boolean).map(p=>p[0]);let cen=v.length?v.reduce((a,b)=>a+b)/v.length:60;cen=Math.round(cen);const lo=cen-7,hi=cen+7,pd=10*dpr,Y=m=>H-pd-(m-lo)/(hi-lo)*(H-2*pd),lab=36*dpr,X=i=>lab+(i/400)*(W-lab);
+    g.font=`${11*dpr}px system-ui,sans-serif`;const sc=SC[o.mode];
+    for(let m=lo;m<=hi;m++){if(!sc.includes(((m-o.root)%12+12)%12))continue;g.fillStyle='#2a2531';g.fillRect(lab,Y(m)-dpr*.5,W,dpr);g.fillStyle='#a59fae';g.fillText(PC[(m%12+12)%12]+(Math.floor(m/12)-1),4*dpr,Y(m)+4*dpr);}
+    for(const [k,col,w] of [[0,'#8a8296',1.5],[1,'#b9a3ff',2.5]]){g.strokeStyle=col;g.lineWidth=w*dpr;g.beginPath();let pen=false;hist.forEach((p,i)=>{if(!p){pen=false;return;}const y=Y(p[k]),x=X(i);pen?g.lineTo(x,y):g.moveTo(x,y);pen=true;});g.stroke();}
+    if(!live){g.fillStyle='#a59fae';g.font=`${14*dpr}px system-ui,sans-serif`;g.fillText('Active le micro et chante une note.',lab+10*dpr,H/2);}}
+  requestAnimationFrame(frame);})();
+if(!window.isSecureContext)noMic('Cette page n\'est pas ouverte dans un contexte sécurisé : le navigateur bloquera le micro. Ouvre le fichier directement dans Chrome (glisser le fichier dans une fenêtre Chrome) ou depuis une adresse en https.');
+}
+</script>
+</body>
+</html>
